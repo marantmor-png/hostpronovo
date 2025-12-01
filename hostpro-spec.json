@@ -1,0 +1,189 @@
+{
+  "meta": {
+    "name": "HostPro",
+    "version": "1.0",
+    "author": "Marcos Morais",
+    "createdAt": "2025-11-30",
+    "description": "Master System Specification — plataforma de gestão para anfitriões (HostPro). Autenticação real, CRUD de imóveis, upload de fotos para Storage, automações via N8N/email parsing + ICS webhook, Stripe para assinaturas, perfis CEO/staff/hosts, suporte a contratos PDF e exportação."
+  },
+  "principles": {
+    "noExternalPhotos": true,
+    "photosViaUploadOnly": "Todas as imagens de propriedades são enviadas para Firebase Storage; URLs salvos em Firestore (campo photos). Não usar links externos.",
+    "realtime": "Uso de listeners em Firestore (onSnapshot) para atualizar UI em tempo real.",
+    "privacyAndSecurity": "Auth via Firebase Auth (email/senha); roles: ceo, admin, staff, host. CEO pode criar staff; staff tem permissões limitadas.",
+    "upgradePath": "Sistema pronto para automação (n8n), relatórios e exportação de contratos (PDF)."
+  },
+  "auth": {
+    "method": "firebase_auth",
+    "modes": ["email_password"],
+    "onAuthFlow": [
+      "onAuthStateChanged listener in AppContext",
+      "load /users/{uid} doc from Firestore",
+      "if missing -> create fallback user doc with defaults"
+    ],
+    "roles": ["ceo", "admin", "staff", "host"],
+    "ceoCapabilities": [
+      "createStaffUser (Auth + /users doc)",
+      "access CEO dashboard with reports and tools",
+      "manage subscription & invoices (via Stripe dashboard integration)"
+    ]
+  },
+  "dataModels": {
+    "User": {
+      "id": "string (uid)",
+      "name": "string",
+      "email": "string",
+      "role": "ceo|admin|staff|host",
+      "plan": "Starter|Pro|Business",
+      "maxProperties": "number",
+      "subscriptionStatus": "active|past_due|cancelled",
+      "syncEmail": "string (for channel manager)",
+      "createdAt": "timestamp",
+      "createdBy": "uid (optional)"
+    },
+    "Property": {
+      "id": "string (doc id)",
+      "idLabel": "string (badge code)",
+      "name": "string",
+      "address": "string (full address)",
+      "type": "string",
+      "description": "string",
+      "dailyRate": "number",
+      "amenities": ["string"],
+      "photos": ["string (storage URL)"],
+      "status": "Ativa|Inativa",
+      "ownerId": "uid",
+      "icalLinks": ["string"],
+      "internalNotes": "string",
+      "createdAt": "timestamp"
+    },
+    "Reservation": {
+      "id": "string",
+      "propertyId": "string",
+      "checkIn": "timestamp",
+      "checkOut": "timestamp",
+      "guests": "number",
+      "totalAmount": "number",
+      "paymentMethod": "string",
+      "source": "Airbnb|Booking|Manual|Other",
+      "status": "Confirmada|Cancelada|Pendente",
+      "contractPdfUrl": "string (optional)",
+      "createdAt": "timestamp",
+      "ownerId": "uid"
+    },
+    "Maintenance": {
+      "id": "string",
+      "propertyId": "string",
+      "type": "Limpeza|Manutenção",
+      "description": "string",
+      "photoUrls": ["string"],
+      "status": "Aberto|Em Progresso|Concluído",
+      "assignedTo": "uid",
+      "createdAt": "timestamp"
+    },
+    "FinancialRecord": {
+      "id": "string",
+      "propertyId": "string",
+      "amount": "number",
+      "type": "payout|fee|refund",
+      "note": "string",
+      "createdAt": "timestamp"
+    }
+  },
+  "storage": {
+    "use": "Firebase Storage",
+    "pathPattern": "properties/{propertyId}/{timestamp}-{index}-{originalFilename}",
+    "publicRead": false,
+    "downloadUrlsSavedIn": "Firestore property.photos (array)",
+    "maxOnePrimaryPhoto": "UI presents single primary thumbnail; gallery allowed but feature configured to single main image in some views"
+  },
+  "features": {
+    "core": [
+      "Login (email/password) and register",
+      "CEO creates staff users (Auth + /users doc)",
+      "CRUD properties (create, read, update, delete)",
+      "Photos upload to Storage (no external photos allowed)",
+      "Property card with badge idLabel, name, type, status, dailyRate",
+      "Property detail modal with tabs: Summary, Photos, Reservations, Maintenance, Financials",
+      "Reservations: manual create and automated imports (later)",
+      "Generate contract PDF for long-term reservations (>30 days)",
+      "Maintenance & cleaning requests with photo uploads and optional AI-assisted analysis",
+      "AppSettings: theme color, company data, sync email for channel manager",
+      "Subscription management via Stripe (link to Stripe portal for invoices)"
+    ],
+    "adminAndCEO": [
+      "CEO dashboard with reports and tools",
+      "Ability to create staff accounts with limited permissions",
+      "View global metrics (revenue, occupancy, upcoming checkins)",
+      "Export data (CSV/PDF) and access to contract templates"
+    ],
+    "automationSupport": [
+      "n8n integration (email parsing & ICS webhook) — pipeline design documented",
+      "Email gateway: unique forwarding address per user (currentUser.syncEmail)",
+      "ICS webhook ingestion endpoint to create reservations",
+      "Parsing pipeline for Airbnb/Booking emails (N8N/email parsing); parsed data pushed to Firestore Reservations"
+    ],
+    "ux": [
+      "Responsive layout; grid of property cards",
+      "Slots overview in Settings showing used/available slots per plan",
+      "Upload-only photo workflow (no copy/paste URLs)",
+      "Friendly messages for empty states",
+      "Modal-based property editor (PropertyForm component)",
+      "Local default placeholder image /no-image.png when no photos"
+    ]
+  },
+  "uiPages": {
+    "App": "Wraps AppProvider + shows LoginPage if not auth, otherwise shows main UI (Properties page)",
+    "LoginPage": "Email/password login",
+    "RegisterPage": "Create account; creates user doc in /users",
+    "Properties": "Grid of property cards; add property button (respect plan limits); opens PropertyDetailModal",
+    "PropertyDetailModal": "Premium modal with PropertyForm (tabs, photos upload, reservations list)",
+    "Settings": "Company info, slots, subscription, channel manager, CEO area to create staff",
+    "CEO Dashboard (future)": "Reports and user management screens"
+  },
+  "apis": {
+    "internal": [
+      "Firestore collections: users, properties, reservations, maintenance, financials",
+      "Storage: properties/{propertyId}/...",
+      "Client-side functions in AppContext: createProperty, updateProperty, createStaffUser, upload helper"
+    ],
+    "external": [
+      "Stripe (billing & subscriptions) — use Stripe Checkout/Customer Portal links",
+      "n8n endpoints for incoming parsed data & ICS webhooks",
+      "Optional: PDF generation service (serverless) for contracts"
+    ]
+  },
+  "implementationNotes": {
+    "appContext": "Centralized context: currentUser, properties (filtered by ownerId), createProperty/updateProperty/uploadFiles helper, createStaffUser.",
+    "typescript": "Use strong types for data models; in some places use safe 'any' with runtime guards to avoid build breaks when older docs exist.",
+    "migrations": "Provide migration script to convert legacy docs (name/dailyRate/photos) → new schema (title/name, dailyRate, photos, ownerId).",
+    "photoPolicy": "UI must not offer 'add by URL' option; upload widget only.",
+    "concurrency": "When creating property: create doc first (without photos) → upload photos to storage → update doc with photos array (atomic-ish pattern).",
+    "errorHandling": "Show user-friendly toasts for failures (upload error, Firestore error, auth error).",
+    "tests": "Add integration tests for createProperty workflow and AppContext listeners."
+  },
+  "futureRoadmap": {
+    "phase2": [
+      "Complete n8n/email parsing pipelines and ICS ingestion",
+      "Automated reservation mapping & duplicate detection",
+      "PDF contract generation & secure storage",
+      "Reports & analytics for CEO dashboard",
+      "Role-based UI permissions and audit logs",
+      "Export / import of properties and reservations"
+    ],
+    "phase3": [
+      "Channel Manager two-way sync (availability pushes)",
+      "Dynamic pricing engine (optional)",
+      "Mobile apps (React Native / PWA improvements)"
+    ]
+  },
+  "devNotes": {
+    "howToSeedTestData": "Use Firebase Console or create a TypeScript/JS seed script that uses firebaseConfig and addDoc to /properties with correct fields.",
+    "localDevTips": [
+      "Ensure firebaseConfig exports auth, db, storage",
+      "Set VITE_API_KEY in .env for dev",
+      "Use emulator suite in development if desired"
+    ],
+    "owner": "Marcos Morais — all briefings to be retained and used for future devs."
+  }
+}
